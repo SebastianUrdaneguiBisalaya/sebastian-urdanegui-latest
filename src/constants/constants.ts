@@ -22,6 +22,14 @@ const navigationsPaths = [
 
 const projectsList: Project[] = [
 	{
+		category: 'Full-stack',
+		description: 'A research workspace that grows with your documents and proves every answer.',
+		link: 'https://paperly.sebastianurdanegui.com',
+		name: 'paperly',
+		skills: ['Typescript', 'React.js', 'Trigger.dev', 'Redis Upstash', 'Resend', 'Better Auth', 'Google Cloud', 'AWS S3', 'Docker'],
+		year: '2026'
+	},
+	{
 		category: 'Packages',
 		description: 'An open-source (MIT) Notion-style block editor built on Tiptap core, with AI responses streamed live into the editor.',
 		link: 'https://github.com/SebastianUrdaneguiBisalaya/useblocknotes',
