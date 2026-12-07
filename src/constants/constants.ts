@@ -23,8 +23,8 @@ const navigationsPaths = [
 const projectsList: Project[] = [
 	{
 		category: 'Full-stack',
-		description: '',
-		link: 'https://github.com/SebastianUrdaneguiBisalaya/kibo',
+		description: 'Compress, convert, edit and protect your images and PDFs without uploading them anywhere.',
+		link: 'https://kibo.sebastianurdanegui.com',
 		name: 'kibo',
 		skills: ['Typescript', 'React.js', 'Electron.js', 'LibreOffice', 'Monorepo', 'GitHub Actions'],
 		year: '2026'
