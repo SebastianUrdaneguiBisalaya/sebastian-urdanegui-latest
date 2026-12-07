@@ -23,6 +23,14 @@ const navigationsPaths = [
 const projectsList: Project[] = [
 	{
 		category: 'Full-stack',
+		description: '',
+		link: 'https://github.com/SebastianUrdaneguiBisalaya/kibo',
+		name: 'kibo',
+		skills: ['Typescript', 'React.js', 'Electron.js', 'LibreOffice', 'Monorepo', 'GitHub Actions'],
+		year: '2026'
+	},
+	{
+		category: 'Full-stack',
 		description: 'A research workspace that grows with your documents and proves every answer.',
 		link: 'https://paperly.sebastianurdanegui.com',
 		name: 'paperly',
