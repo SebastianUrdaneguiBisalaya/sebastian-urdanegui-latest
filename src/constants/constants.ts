@@ -23,6 +23,14 @@ const navigationsPaths = [
 const projectsList: Project[] = [
 	{
 		category: 'Full-stack',
+		description: 'A fast, local-first desktop environment for coding with agents.',
+		link: 'https://kira.sebastianurdanegui.com',
+		name: 'kira',
+		skills: ['Rust', 'Tauri', 'Typescript', 'React.js', 'TailwindCSS', 'GitHub Actions'],
+		year: '2026',
+	},
+	{
+		category: 'Full-stack',
 		description: 'A minimal, fast, local-first desktop client for PostgreSQL, SQLite and Redis.',
 		link: 'https://dbee.sebastianurdanegui.com',
 		name: 'dbee',
