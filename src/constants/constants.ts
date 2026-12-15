@@ -31,7 +31,7 @@ const projectsList: Project[] = [
 	},
 	{
 		category: 'Full-stack',
-		description: 'A minimal, fast, local-first desktop client for PostgreSQL, SQLite and Redis.',
+		description: 'A minimal, fast, local-first desktop client for PostgreSQL, SQLite, MySQL and Redis.',
 		link: 'https://dbee.sebastianurdanegui.com',
 		name: 'dbee',
 		skills: ['Rust', 'Tauri', 'Typescript', 'React.js', 'TailwindCSS', 'GitHub Actions'],
