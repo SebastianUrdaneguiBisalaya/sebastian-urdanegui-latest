@@ -23,6 +23,14 @@ const navigationsPaths = [
 const projectsList: Project[] = [
 	{
 		category: 'Full-stack',
+		description: 'A local-first Markdown notes app with full revision history, internal links, and portable exports.',
+		link: 'https://notium.sebastianurdanegui.com',
+		name: 'notium',
+		skills: ['Rust', 'Tauri', 'Typescript', 'React.js', 'TailwindCSS', 'GitHub Actions'],
+		year: '2026',
+	},
+	{
+		category: 'Full-stack',
 		description: 'A fast, local-first desktop environment for coding with agents.',
 		link: 'https://kira.sebastianurdanegui.com',
 		name: 'kira',
