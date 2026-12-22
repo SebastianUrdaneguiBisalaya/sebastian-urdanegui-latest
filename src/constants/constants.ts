@@ -23,6 +23,14 @@ const navigationsPaths = [
 const projectsList: Project[] = [
 	{
 		category: 'Full-stack',
+		description: 'Templr is a self-hostable email template editor built on React Email. People who do not write code design emails in a minimalist visual editor; developers fetch the result as HTML, or render it with their own data through a REST API and the official SDKs.',
+		link: 'https://templr.sebastianurdanegui.com',
+		name: 'templr',
+		skills: ['Typescript', 'React.js', 'TailwindCSS', 'Bun', 'Go', 'Python', 'SDKs', 'Docker', 'MCP', 'GitHub Actions'],
+		year: '2026',
+	},
+	{
+		category: 'Full-stack',
 		description: 'A local-first Markdown notes app with full revision history, internal links, and portable exports.',
 		link: 'https://notium.sebastianurdanegui.com',
 		name: 'notium',
