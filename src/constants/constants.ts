@@ -22,6 +22,14 @@ const navigationsPaths = [
 
 const projectsList: Project[] = [
 	{
+		category: 'Packages',
+		description: 'A project-agnostic rules engine for TypeScript. Keep business decisions as data, and evaluate them anywhere JavaScript runs.',
+		link: 'https://github.com/SebastianUrdaneguiBisalaya/rulix',
+		name: 'rulix',
+		skills: ['Typescript', 'Bun', 'GitHub Actions'],
+		year: '2026'
+	},
+	{
 		category: 'Full-stack',
 		description: 'Templr is a self-hostable email template editor built on React Email. People who do not write code design emails in a minimalist visual editor; developers fetch the result as HTML, or render it with their own data through a REST API and the official SDKs.',
 		link: 'https://templr.sebastianurdanegui.com',
