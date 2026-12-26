@@ -18,6 +18,23 @@ function useDocsTocContext() {
 	return context;
 }
 
+/**
+ * Keeps the wheel inside the panel when every title fits. `overscroll-contain`
+ * covers a panel that scrolls, but browsers may ignore it when there is nothing
+ * to scroll. Attached natively because React's `onWheel` is passive.
+ */
+function containWheel(panel: HTMLDivElement | null) {
+	if (!panel) return;
+
+	const onWheel = (event: WheelEvent) => {
+		// Ctrl + wheel is the browser's zoom, including trackpad pinch.
+		if (!event.ctrlKey && panel.scrollHeight <= panel.clientHeight) event.preventDefault();
+	};
+
+	panel.addEventListener('wheel', onWheel, { passive: false });
+	return () => panel.removeEventListener('wheel', onWheel);
+}
+
 export interface DocsTocItemProps {
 	/** Must match the `id` of the corresponding section element elsewhere on the page — that's how `DocsToc` finds it to track. */
 	id: string;
@@ -123,8 +140,10 @@ function DocsTocRoot({ children, className, 'aria-label': ariaLabel = 'On this p
 
 				{expanded && (
 					<div
-						className='absolute top-1/2 right-0 max-h-[min(70vh,28rem)] w-52 -translate-y-1/2 overflow-y-auto rounded-lg border border-border bg-background/95 p-1.5 shadow-lg backdrop-blur-sm'
+						className='absolute top-1/2 right-0 max-h-[min(70vh,28rem)] w-52 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-lg border border-border bg-background/95 p-1.5 shadow-lg backdrop-blur-sm'
+						data-lenis-prevent
 						data-testid='docs-toc-panel'
+						ref={containWheel}
 					>
 						<ul className='flex flex-col'>
 							{items.map((item, position) => (
