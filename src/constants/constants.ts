@@ -289,6 +289,14 @@ const projectsList: Project[] = [
 
 const blogList: Blog[] = [
 	{
+		description: 'A practical guide to business rules as data in TypeScript with rulix, from a first discount to stored rules, validation, actions and explanations.',
+		link: '/blog/business-rules-with-rulix',
+		name: 'Business rules with rulix',
+		project: 'rulix',
+		skills: ['TypeScript', 'Node.js', 'Next.js', 'Zod', 'Rules engine'],
+		year: '2026',
+	},
+	{
 		description: 'A practical guide to animated weather backgrounds in React and Next.js with useweather, from a single condition prop to live forecasts, reduced motion and performance.',
 		link: '/blog/weather-backgrounds-with-useweather',
 		name: 'Weather backgrounds with useweather',

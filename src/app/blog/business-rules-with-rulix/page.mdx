@@ -1,0 +1,501 @@
+import { DocsToc, DocsTocItem } from '@/components/shared/DocsToc';
+import { CodeBlock } from '@/components/shared/CodeBlock';
+import { MermaidDiagram } from '@/components/shared/MermaidDiagram';
+import { InstallSnippet } from '@/components/shared/Snippet';
+
+import { pageMetadata } from '@/libs/metadata';
+
+export const metadata = pageMetadata({
+  title: 'Business rules with rulix | Sebastian Urdanegui',
+  description: 'A practical guide to business rules as data in TypeScript with rulix, from a first discount to stored rules, validation, actions and explanations.',
+  path: '/blog/business-rules-with-rulix',
+  type: 'article',
+});
+
+<DocsToc>
+    <DocsTocItem id='core-concepts' title='Core concepts' />
+    <DocsTocItem id='installation' title='Installation' />
+    <DocsTocItem id='your-first-rule' title='Your first rule' />
+    <DocsTocItem id='combining-conditions' title='Combining conditions' />
+    <DocsTocItem id='operators' title='Operators' />
+    <DocsTocItem id='priorities-strategies-and-groups' title='Priorities, strategies and groups' />
+    <DocsTocItem id='lists-dates-and-comparing-facts' title='Lists, dates and comparing facts' />
+    <DocsTocItem id='custom-operators' title='Custom operators' />
+    <DocsTocItem id='running-actions' title='Running actions' />
+    <DocsTocItem id='loading-and-validating-stored-rules' title='Loading and validating stored rules' />
+    <DocsTocItem id='explaining-a-decision' title='Explaining a decision' />
+    <DocsTocItem id='nextjs-app-router' title='Next.js (App Router)' />
+    <DocsTocItem id='handling-errors' title='Handling errors' />
+    <DocsTocItem id='testing' title='Testing' />
+    <DocsTocItem id='performance' title='Performance' />
+    <DocsTocItem id='summary' title='Summary' />
+</DocsToc>
+
+###### Last updated: December 25, 2026
+
+# **Business Rules as Data in TypeScript with rulix**
+
+Business decisions usually start as one `if`. Then marketing wants a different discount on weekends, support wants enterprise tickets first, and every change to a number needs a deployment.
+
+**rulix** moves those decisions out of your code and into **plain JSON rules** that you can store, version and edit. You give it the rules and the data, and it tells you which rules match. It makes no network calls and has no database connection, so it runs anywhere JavaScript runs.
+
+This guide goes from a first discount to rules loaded from storage in a Next.js app. The [repository](https://github.com/SebastianUrdaneguiBisalaya/rulix) has the full reference and complete examples by industry.
+
+## Core concepts
+
+- **Facts**: the data a decision depends on, such as a cart or a ticket.
+- **Rule**: an `id`, a `when` condition and a `then` outcome.
+- **Condition**: compares a fact with a value. Conditions can be nested.
+- **Outcome**: what a matching rule produces, a `type` with optional `params`.
+- **Engine**: a set of checked rules, ready to evaluate facts.
+- **Action**: a function of yours that runs when a rule matches. It is optional.
+
+<MermaidDiagram
+    title='How rulix works'
+    code={`
+flowchart LR
+    A["Rules<br/>JSON from any source"] --> C["createEngine()<br/>checks the rules once"]
+    B["Custom operators<br/>and actions"] --> C
+    C --> D["Engine"]
+    F["Facts<br/>cart, ticket, user"] --> D
+    D -- "evaluate()" --> G["Outcomes"]
+    D -- "run()" --> H["Outcomes, after<br/>running the actions"]
+    D -- "explain()" --> I["Outcomes and<br/>why each rule matched"]
+    `}
+/>
+
+
+## Installation
+
+<InstallSnippet packages='@rulix/core' />
+
+It needs Node.js 20 or later, or another runtime with ES2022, and ships ESM and CommonJS builds with types. To validate rules and facts at runtime, add the validation package and Zod 4:
+
+<InstallSnippet packages='@rulix/validation zod' />
+
+## Your first rule
+
+Give 10% off purchases of 100 or more:
+
+export const code1 = `import { createEngine } from '@rulix/core';
+
+const engine = createEngine({
+  rules: [
+    {
+      id: 'ten-percent-off',
+      when: { fact: 'cart.total', operator: 'greaterThanOrEqual', value: 100 },
+      then: { type: 'discount', params: { percent: 10 } },
+    },
+  ],
+});
+
+const { outcomes } = engine.evaluate({ cart: { total: 120 } });
+// [{ type: 'discount', params: { percent: 10 }, ruleId: 'ten-percent-off' }]`
+
+<CodeBlock filename='lib/discounts.ts' language='ts' code={code1} />
+
+Three things to notice:
+
+- `cart.total` is a **fact path**: keys separated by dots. List items are read by index, as in `cart.lines.0.sku`.
+- rulix **returns** the outcome and does not apply it. Your application decides what a `discount` means.
+- `ruleId` tells you which rule produced each outcome.
+
+## Combining conditions
+
+Use `all`, `any` and `not`, nested to any depth:
+
+export const code2 = `import type { Rule } from '@rulix/core';
+
+export const freeShipping: Rule = {
+  id: 'free-shipping',
+  when: {
+    all: [
+      { fact: 'address.country', operator: 'equal', value: 'PE' },
+      {
+        any: [
+          { fact: 'cart.total', operator: 'greaterThanOrEqual', value: 200 },
+          { fact: 'customer.plan', operator: 'in', value: ['pro', 'enterprise'] },
+        ],
+      },
+      { not: { fact: 'cart.hasOversizedItems', operator: 'equal', value: true } },
+    ],
+  },
+  then: { type: 'shipping', params: { cost: 0 } },
+};`
+
+<CodeBlock filename='rules/shipping.ts' language='ts' code={code2} />
+
+A group stops as soon as its result is known, so put the condition that most often settles it first. An empty `all` always holds and an empty `any` never does.
+
+## Operators
+
+- `equal`, `notEqual`: any JSON value, compared by content.
+- `greaterThan`, `greaterThanOrEqual`, `lessThan`, `lessThanOrEqual`: two numbers or two texts.
+- `before`, `atOrBefore`, `after`, `atOrAfter`: two dates, times, or dates with times.
+- `in`, `notIn`: a fact with the items of a list.
+- `contains`, `notContains`: a list with an item, or a text with a part.
+- `containsWord`, `startsWith`, `endsWith`: a text.
+- `exists`: whether a fact is present (`true`) or absent (`false`). A `null` fact counts as absent.
+
+Two behaviors are worth knowing before you write rules:
+
+- **Nothing is converted.** The number `1` and the text `'1'` are different values.
+- **A missing fact does not match**, except with `notEqual`, `notIn` and `notContains`. If a rule should apply only when the fact is present, add an `exists` condition.
+
+Text is case-sensitive. Add `ignoreCase: true` to a comparison to accept what people type. For text that people write, prefer `containsWord`: `contains` finds `down` inside `download`.
+
+## Priorities, strategies and groups
+
+Rules with a higher `priority` are evaluated first. The default is `0`, and rules with the same priority keep the order you gave them. The **strategy** then decides how many matches you get:
+
+- `all` (default): every rule that matches.
+- `first`: only the first match. The rules after it are not evaluated.
+
+`first` fits decisions with a single answer, such as routing a ticket:
+
+export const code3 = `import { createEngine } from '@rulix/core';
+
+const router = createEngine({
+  strategy: 'first',
+  rules: [
+    {
+      id: 'enterprise-outage',
+      priority: 100,
+      when: {
+        all: [
+          { fact: 'customer.plan', operator: 'equal', value: 'enterprise' },
+          { fact: 'ticket.severity', operator: 'in', value: ['critical', 'high'] },
+        ],
+      },
+      then: { type: 'assign', params: { team: 'on-call' } },
+    },
+    {
+      id: 'default-queue',
+      when: { fact: 'ticket.status', operator: 'equal', value: 'open' },
+      then: { type: 'assign', params: { team: 'support' } },
+    },
+  ],
+});
+
+const { outcomes } = router.evaluate({
+  customer: { plan: 'enterprise' },
+  ticket: { severity: 'high', status: 'open' },
+});
+
+outcomes[0]?.ruleId; // 'enterprise-outage'`
+
+<CodeBlock filename='lib/ticket-router.ts' language='ts' code={code3} />
+
+When only **some** rules are alternatives, keep the `all` strategy and give them the same `group`. Only the first match of each group counts, and every other rule still applies:
+
+export const code4 = `import type { Rule } from '@rulix/core';
+
+export const rules: Rule[] = [
+  {
+    id: 'double-points',
+    group: 'points',
+    priority: 10,
+    when: { fact: 'coupon', operator: 'equal', value: 'DOUBLE', ignoreCase: true },
+    then: { type: 'points', params: { multiplier: 2 } },
+  },
+  {
+    id: 'normal-points',
+    group: 'points',
+    when: { fact: 'cart.total', operator: 'greaterThan', value: 0 },
+    then: { type: 'points', params: { multiplier: 1 } },
+  },
+  {
+    id: 'gift-wrap',
+    when: { fact: 'cart.isGift', operator: 'equal', value: true },
+    then: { type: 'gift-wrap' },
+  },
+];
+// A gift with the coupon "double" gets double points and gift wrap, never both kinds of points.`
+
+<CodeBlock filename='rules/loyalty.ts' language='ts' code={code4} />
+
+<MermaidDiagram
+    title='Evaluation flow'
+    code={`
+flowchart TD
+    A["evaluate(facts)"] --> B["Next rule by priority"]
+    B --> C{"Its group already<br/>has a match?"}
+    C -- Yes --> H{"More rules?"}
+    C -- No --> D{"Condition holds?"}
+    D -- No --> H
+    D -- Yes --> E["Add its outcome"]
+    E --> F{"Strategy is first?"}
+    F -- Yes --> G["Return the outcomes"]
+    F -- No --> H
+    H -- Yes --> B
+    H -- No --> G
+    `}
+/>
+
+
+## Lists, dates and comparing facts
+
+export const code5 = `import type { Condition } from '@rulix/core';
+
+// At least one item meets the condition.
+const hasManyDrinks: Condition = {
+  some: 'cart.lines',
+  where: {
+    all: [
+      { fact: 'category', operator: 'equal', value: 'beverages' },
+      { fact: 'quantity', operator: 'greaterThanOrEqual', value: 3 },
+    ],
+  },
+};
+
+// Every item meets it, and there is at least one.
+const allVerified: Condition = {
+  every: 'members',
+  where: { fact: 'verified', operator: 'equal', value: true },
+};
+
+// One fact against another.
+const overBudget: Condition = {
+  fact: 'cart.total',
+  operator: 'greaterThan',
+  valueFrom: 'customer.budget',
+};
+
+// Dates and times.
+const happyHour: Condition = {
+  all: [
+    { fact: 'order.time', operator: 'atOrAfter', value: '18:00' },
+    { fact: 'order.time', operator: 'before', value: '20:00' },
+  ],
+};`
+
+<CodeBlock language='ts' code={code5} />
+
+- Inside `where`, paths start **at the item** and cannot reach the other facts.
+- `every` does not hold for an empty or missing list, so missing data never passes.
+- Dates are ISO texts: `2026-07-01`, `18:30` or `2026-07-01T18:30`, optionally with `Z` or an offset. Both sides must be of the same kind.
+- **Rules never read the clock and do not calculate.** Compute the current time, totals or ages in your code and pass them as facts. The same facts always give the same decision.
+
+## Custom operators
+
+An operator is a function that receives the fact and the value written in the rule:
+
+export const code6 = `import { createEngine, type Operator } from '@rulix/core';
+
+const inRegion: Operator = (actual, expected) =>
+  typeof actual === 'string' && typeof expected === 'string' && actual.startsWith(expected + '-');
+
+const engine = createEngine({
+  operators: { inRegion },
+  rules: [
+    {
+      id: 'local-benefit',
+      when: { fact: 'applicant.region', operator: 'inRegion', value: 'PE' },
+      then: { type: 'approve' },
+    },
+  ],
+});
+
+engine.evaluate({ applicant: { region: 'PE-LIM' } }); // matches`
+
+<CodeBlock filename='lib/eligibility.ts' language='ts' code={code6} />
+
+`actual` is `undefined` when the fact is missing, so check the types first. Keep operators synchronous and deterministic. They cannot reuse a built-in name.
+
+## Running actions
+
+`evaluate` only returns outcomes. If you want rulix to call your code, register **actions** named after the outcome `type` and use `run`:
+
+export const code7 = `import { ActionFailedError, createEngine, type Facts } from '@rulix/core';
+import { addPoints, sendReceipt } from './orders';
+import { rules } from './rules';
+
+const engine = createEngine({
+  rules, // with outcomes of type 'points' and 'receipt'
+  requireActions: true,
+  actions: {
+    points: async ({ params }, facts) => addPoints(facts, params),
+    receipt: async (_outcome, facts) => sendReceipt(facts),
+  },
+});
+
+export async function completeOrder(facts: Facts, skipRuleIds: readonly string[] = []) {
+  try {
+    await engine.run(facts, { skipRuleIds });
+    return { done: true, completedRuleIds: [] };
+  } catch (error) {
+    if (!(error instanceof ActionFailedError)) throw error;
+    // Save these ids and pass them as skipRuleIds when you retry.
+    return { done: false, completedRuleIds: error.completedRuleIds };
+  }
+}`
+
+<CodeBlock filename='lib/complete-order.ts' language='ts' code={code7} />
+
+- Actions run **one at a time**, in the order of the outcomes.
+- If one fails, the ones after it do not run, and nothing is undone. `skipRuleIds` lets a retry continue without repeating the finished ones. Make each action safe to repeat, because rulix cannot know how far the failed one got.
+- An action that no rule uses is rejected, which catches typos. Set `allowUnusedActions: true` when the rules come from storage or several engines share the same actions.
+- `requireActions: true` checks the opposite: a rule whose outcome has no action is rejected.
+
+## Loading and validating stored rules
+
+Because rules are JSON, they can live in a database table, a file or a CMS. TypeScript cannot check that data, so pass it through `parseRules`:
+
+export const code8 = `import { createEngine, type FactValue } from '@rulix/core';
+import { parseFacts, parseRules } from '@rulix/validation';
+import { z } from 'zod';
+import { loadRules } from './storage';
+
+const factsSchema = z.object({
+  cart: z.object({ total: z.number() }),
+  coupon: z.string().trim().optional(),
+});
+
+export async function createDiscountEngine() {
+  const json = await loadRules(); // a JSON text from your own storage
+  return createEngine({ rules: parseRules(JSON.parse(json)) });
+}
+
+export function parseCart(input: FactValue) {
+  return parseFacts(factsSchema, input); // typed from your schema
+}`
+
+<CodeBlock filename='lib/discount-engine.ts' language='ts' code={code8} />
+
+- `parseRules` checks the shape of the rules, rejects unknown keys such as `priorty`, and makes sure the ids are unique. `createEngine` then checks fact paths and operator names.
+- `parseFacts` checks the data with your own Zod schema. `z.object` drops the keys it does not declare, so **declare every fact your rules read**.
+
+If you write your own fact types, use `type` instead of `interface`. TypeScript does not accept an interface where `Facts` is expected.
+
+## Explaining a decision
+
+`explain` evaluates like `evaluate` and also says why each rule matched or not. It answers questions such as "why was this order sent to review?":
+
+export const code9 = `const { outcomes, explanation } = engine.explain({ cart: { total: 80 } });
+
+// explanation[0]
+// {
+//   ruleId: 'ten-percent-off',
+//   matched: false,
+//   condition: {
+//     fact: 'cart.total',
+//     operator: 'greaterThanOrEqual',
+//     value: 100,
+//     actual: 80,
+//     result: false,
+//   },
+// }`
+
+<CodeBlock language='ts' code={code9} />
+
+The result is plain JSON, so you can store it as an audit record. Pass `{ omitFactValues: true }` to leave out the values read from the facts, which may be personal data. Only the conditions that were evaluated appear, and no action runs.
+
+## Next.js (App Router)
+
+Create the engine once, at module level, and reuse it. It keeps no state between evaluations, so it is safe to share between requests:
+
+export const code10 = `import { createEngine } from '@rulix/core';
+
+export const discountEngine = createEngine({
+  rules: [
+    {
+      id: 'ten-percent-off',
+      when: { fact: 'cart.total', operator: 'greaterThanOrEqual', value: 100 },
+      then: { type: 'discount', params: { percent: 10 } },
+    },
+  ],
+});`
+
+<CodeBlock filename='lib/discount-engine.ts' language='ts' code={code10} />
+
+export const code11 = `import { FactsValidationError, parseFacts } from '@rulix/validation';
+import { z } from 'zod';
+import { discountEngine } from '@/lib/discount-engine';
+
+const schema = z.object({ cart: z.object({ total: z.number().nonnegative() }) });
+
+export async function POST(request: Request) {
+  const body = await request.json().catch(() => null);
+
+  try {
+    const { outcomes } = discountEngine.evaluate(parseFacts(schema, body));
+    return Response.json({ outcomes });
+  } catch (error) {
+    if (error instanceof FactsValidationError) {
+      return Response.json({ issues: error.issues }, { status: 400 });
+    }
+    throw error;
+  }
+}`
+
+<CodeBlock filename='app/api/discounts/route.ts' language='ts' code={code11} />
+
+- **Decide on the server.** The same engine also runs in a Client Component, which is useful for a preview, but a browser can send any total. Load prices from your own data before you charge anyone.
+- **Stored rules need a refresh.** An engine keeps the rules it was created with. Create a new one when the rules change, not on every request.
+- **Engines cannot cross the server/client boundary**, because they are made of functions. Pass the rules, which are JSON, and create the engine on the other side.
+
+## Handling errors
+
+Every failure raised by rulix extends `RulixError` and has a stable `code`:
+
+export const code12 = `import { createEngine, RulixError, type Rule } from '@rulix/core';
+
+export function tryCreateEngine(rules: readonly Rule[]) {
+  try {
+    return createEngine({ rules });
+  } catch (error) {
+    if (error instanceof RulixError) {
+      console.error(error.code, error.message);
+      // INVALID_RULE Rule "ten-percent-off" is invalid: ...
+      return null;
+    }
+    throw error;
+  }
+}`
+
+<CodeBlock language='ts' code={code12} />
+
+- When you **create** the engine: `InvalidRuleError`, `InvalidStrategyError`, `OperatorConflictError` and `UnusedActionError`. An unknown operator or a bad path arrives as an `InvalidRuleError`, with the original error in `cause`.
+- When you **evaluate**: `InvalidDateTimeError`, if a fact cannot be compared as a date or time.
+- When you **run** actions: `ActionFailedError`, with the original error in `cause`.
+- When you **validate**: `RulesValidationError` and `FactsValidationError`, with every problem in `issues`.
+
+Most mistakes appear when the engine is created, not in the middle of a request.
+
+## Testing
+
+Rules are data and evaluation is synchronous, so tests need no mocks:
+
+export const code13 = `import { expect, test } from 'vitest';
+import { discountEngine } from './discount-engine';
+
+test.each([
+  [99, []],
+  [100, ['ten-percent-off']],
+])('a cart of %i matches %j', (total, expected) => {
+  const { outcomes } = discountEngine.evaluate({ cart: { total } });
+  expect(outcomes.map(({ ruleId }) => ruleId)).toEqual(expected);
+});`
+
+<CodeBlock filename='lib/discount-engine.test.ts' language='ts' code={code13} />
+
+Test the values at the limit of each rule. That is where a `greaterThan` that should have been `greaterThanOrEqual` shows up.
+
+## Performance
+
+`createEngine` checks every rule and turns it into functions, and `evaluate` only calls them. These are the medians published in the repository:
+
+- **10 rules**: 7.5 µs to create, 0.66 µs to evaluate.
+- **100 rules**: 66 µs to create, 10 µs to evaluate.
+- **1,000 rules**: 695 µs to create, 119 µs to evaluate.
+
+They were measured with Bun 1.4.2 on an Apple M2. Node.js and browsers were not measured, and your figures will differ with your hardware, rules and facts. Validating the data can cost more than evaluating the rules, so do not validate the same record twice.
+
+## Summary
+
+- Start with `createEngine` and `evaluate`. Rules are JSON and outcomes are returned, not applied.
+- Use `first` for a single answer, and `group` when only some rules are alternatives.
+- Compute totals and dates in your code, and pass them as facts.
+- Validate rules and facts that come from outside with `@rulix/validation`.
+- Use `run` when rulix should call your code, and `explain` when someone asks why.
+- Create the engine when the rules change, and reuse it for every evaluation.
