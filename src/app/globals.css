@@ -87,13 +87,15 @@ html {
  * pseudo-element) makes it cover what iOS Safari draws outside the layout viewport too: the area behind
  * the status bar and toolbars, and the rubber-band overscroll at the top and bottom.
  */
-html {
+
+/* html {
 	background: url("/textures/grain-light.png") var(--background);
 }
 
 html.dark {
 	background-image: url("/textures/grain-dark.png");
 }
+*/
 
 body {
 	width: 100%;
