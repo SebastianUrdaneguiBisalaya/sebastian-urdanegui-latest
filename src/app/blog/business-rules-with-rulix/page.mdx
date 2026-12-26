@@ -5,6 +5,8 @@ import { InstallSnippet } from '@/components/shared/Snippet';
 
 import { pageMetadata } from '@/libs/metadata';
 
+import { EngineScalingChart, ValidationCostChart } from './charts';
+
 export const metadata = pageMetadata({
   title: 'Business rules with rulix | Sebastian Urdanegui',
   description: 'A practical guide to business rules as data in TypeScript with rulix, from a first discount to stored rules, validation, actions and explanations.',
@@ -489,7 +491,15 @@ Test the values at the limit of each rule. That is where a `greaterThan` that sh
 - **100 rules**: 66 µs to create, 10 µs to evaluate.
 - **1,000 rules**: 695 µs to create, 119 µs to evaluate.
 
-They were measured with Bun 1.4.2 on an Apple M2. Node.js and browsers were not measured, and your figures will differ with your hardware, rules and facts. Validating the data can cost more than evaluating the rules, so do not validate the same record twice.
+<EngineScalingChart />
+
+Both grow roughly with the number of rules, and creating an engine costs about as much as six to twelve evaluations. That is why you create it once and reuse it.
+
+Validating the data can cost more than evaluating the rules, so do not validate the same record twice:
+
+<ValidationCostChart />
+
+Node.js and browsers were not measured, and your figures will differ with your hardware, rules and facts.
 
 ## Summary
 
