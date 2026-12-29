@@ -22,6 +22,14 @@ const navigationsPaths = [
 
 const projectsList: Project[] = [
 	{
+		category: 'Backend',
+		description: 'Self-hosted API to look up Peruvian taxpayers by RUC, with SDKs and an MCP server.',
+		link: 'https://github.com/SebastianUrdaneguiBisalaya/peru-ruc-lookup',
+		name: 'peru-ruc-lookup',
+		skills: ['Go', 'Typescript', 'Python', 'Docker', 'GitHub Actions', 'SDK', 'MCP', 'SQLite'],
+		year: '2026',
+	},
+	{
 		category: 'Packages',
 		description: 'A project-agnostic rules engine for TypeScript. Keep business decisions as data, and evaluate them anywhere JavaScript runs.',
 		link: 'https://github.com/SebastianUrdaneguiBisalaya/rulix',
