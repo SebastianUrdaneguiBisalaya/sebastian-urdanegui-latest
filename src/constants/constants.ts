@@ -297,6 +297,14 @@ const projectsList: Project[] = [
 
 const blogList: Blog[] = [
 	{
+		description: 'How peru-ruc-lookup turns the daily SUNAT registry into a self-hosted API with Go and SQLite: parsing a messy file, loading 18.6 million rows and replacing them safely.',
+		link: '/blog/peruvian-ruc-lookup-with-sqlite',
+		name: 'Peruvian RUC lookup with SQLite',
+		project: 'peru-ruc-lookup',
+		skills: ['Go', 'SQLite', 'Docker', 'MCP', 'Performance'],
+		year: '2026',
+	},
+	{
 		description: 'A practical guide to business rules as data in TypeScript with rulix, from a first discount to stored rules, validation, actions and explanations.',
 		link: '/blog/business-rules-with-rulix',
 		name: 'Business rules with rulix',

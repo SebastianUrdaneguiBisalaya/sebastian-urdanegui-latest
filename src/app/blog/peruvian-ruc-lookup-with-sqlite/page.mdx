@@ -1,0 +1,264 @@
+import { DocsToc, DocsTocItem } from '@/components/shared/DocsToc';
+import { CodeBlock } from '@/components/shared/CodeBlock';
+import { MermaidDiagram } from '@/components/shared/MermaidDiagram';
+import { InstallSnippet } from '@/components/shared/Snippet';
+
+import { pageMetadata } from '@/libs/metadata';
+
+import { LoadTimeChart, SyncStagesChart } from './charts';
+
+export const metadata = pageMetadata({
+  title: 'Peruvian RUC lookup with SQLite | Sebastian Urdanegui',
+  description: 'How peru-ruc-lookup turns the daily SUNAT registry into a self-hosted API with Go and SQLite: parsing a messy file, loading 18.6 million rows and replacing them safely.',
+  path: '/blog/peruvian-ruc-lookup-with-sqlite',
+  type: 'article',
+});
+
+<DocsToc>
+    <DocsTocItem id='the-problem' title='The problem' />
+    <DocsTocItem id='how-it-works' title='How it works' />
+    <DocsTocItem id='parsing-a-messy-file' title='Parsing a messy file' />
+    <DocsTocItem id='loading-186-million-rows' title='Loading 18.6 million rows' />
+    <DocsTocItem id='replacing-the-data-safely' title='Replacing the data safely' />
+    <DocsTocItem id='performance' title='Performance' />
+    <DocsTocItem id='deploy-it' title='Deploy it' />
+    <DocsTocItem id='sdks-and-mcp' title='SDKs and MCP' />
+    <DocsTocItem id='what-i-left-out' title='What I left out' />
+    <DocsTocItem id='summary' title='Summary' />
+</DocsToc>
+
+###### Last updated: December 29, 2026
+
+# **Peruvian RUC Lookup with Go and SQLite**
+
+Every Peruvian taxpayer, person or company, has a RUC: an 11-digit tax identification number. Given one, you often need the name behind it and whether the taxpayer is active.
+
+**peru-ruc-lookup** is a self-hosted HTTP API that answers that question from your own server. It downloads the public registry, loads it into **SQLite** and serves lookups by RUC.
+
+This article is about the decisions behind it: how to read the file, how to load it and how to replace it every day without interrupting lookups. The [repository](https://github.com/SebastianUrdaneguiBisalaya/peru-ruc-lookup) has the full reference. The project is independent, and is not affiliated with or endorsed by SUNAT.
+
+## The problem
+
+SUNAT, the Peruvian tax authority, offers individual lookups only through a web page protected by Cloudflare. Automating that page is unreliable, and your application would depend on it for every lookup.
+
+SUNAT also publishes the full registry as a daily file, the *padrón reducido*. The file I measured, from December 28, 2026, was a 397 MB zip with a single 1.59 GB text file: 18,608,610 rows and a header.
+
+That changes the problem. Instead of automating a page for each lookup, you process one large file per day. Once it is loaded, lookups do not depend on SUNAT.
+
+## How it works
+
+<MermaidDiagram
+    title='From SUNAT to your application'
+    code={`
+flowchart TD
+    A["SUNAT<br/>daily zip"] --> B["Download<br/>and verify"]
+    B --> C["Parsers<br/>4 workers by default"]
+    C --> D[("SQLite<br/>new file")]
+    D -- "switch when complete" --> E["HTTP API"]
+    E --> F["SDKs<br/>TypeScript, Python, Go"]
+    E --> G["MCP server<br/>optional"]
+    F --> H["Your applications"]
+    G --> I["AI assistants"]
+    `}
+/>
+
+- **Schedule**: a cron expression that runs inside the API process, every day at 06:00 Lima time by default. SUNAT usually publishes the file early in the morning.
+- **Unchanged files**: the server sends `ETag` and `Last-Modified`, so a sync that finds no new file ends without loading anything.
+- **On demand**: `POST /v1/syncs` starts the same job in the background. Two syncs never run at once, so a second request gets a 409.
+
+The API is written in Go and uses `modernc.org/sqlite`, a driver that does not need CGO.
+
+## Parsing a messy file
+
+The format looks simple: one row per line, with fields separated by pipes. Splitting each line on `|` works for almost every row, and the exceptions fail silently. These are the ones I found:
+
+- **The encoding is not UTF-8.** The file contains bytes from `0x91` to `0x97`, so it has to be read as Windows-1252 and not as ISO-8859-1.
+- **About 300 rows mix in UTF-8.** In 102 of them the text is raw UTF-8 bytes, such as `0xC3 0x91` for `Ñ`, and 5 of those are encoded twice. Some 200 more write `Ñ` as the byte `0xC3` followed by the HTML entity `&#145;`.
+- **Pipes can be escaped.** A backslash escapes the next character, so `\|` is a pipe inside a value. Only 5 rows have one, but splitting them blindly gives 17 fields instead of 16 and shifts their columns.
+- **Dashes mean "no value".** A missing value is `-`, but also `--`, `---` or `----`. Any value made only of dashes becomes `null`.
+
+The mixed encoding needs the most care, because a repair that is too eager damages good rows. `0xD1 0xB4` is a valid UTF-8 sequence, but in this file it is real Windows-1252 text: `Ñ´`. The parser therefore reads as UTF-8 only the sequences that start with `0xC2` or `0xC3`.
+
+Two more decisions follow from the data:
+
+- **Every column stays as text.** The street number can be `S/N`, and the district code has leading zeros. SUNAT also cuts the status to 20 characters, as in `BAJA PROV. POR OFICI`, so it is stored as it comes and not as a closed list of values.
+- **A bad row does not stop the sync.** It is counted, reported and skipped. In the benchmark runs below, 1 row was rejected and 18,608,609 were loaded.
+
+## Loading 18.6 million rows
+
+The load is a pipeline with three parts:
+
+- **One reader** streams the text file. The file is never read whole into memory.
+- **Several parsers** decode and split the rows in parallel. `SYNC_WORKERS` sets how many, from 1 to 64, and the default is 4.
+- **One writer** inserts the rows in large transactions.
+
+**Bounded channels** connect the parts. When the writer falls behind, the channels fill up, the parsers wait and then the reader waits. Memory stays flat because rows cannot pile up between two stages.
+
+It is tempting to add more writers too, but **SQLite allows only one writer at a time**. Two connections that insert into the same database do not work in parallel: one holds the write lock and the other waits for it. More writers would add waiting and coordination, not speed.
+
+So only the parsing is parallel. That also sets the limit of the design: once the parsers keep the writer busy, more of them cannot help. The [measurements](#performance) show how soon that happens.
+
+## Replacing the data safely
+
+The simplest way to refresh a table is to empty it and fill it again. During that time lookups would find missing taxpayers, and a failure half way would leave you with part of the registry.
+
+Each sync builds a **new SQLite file** next to the live one instead:
+
+- Lookups keep reading the current file while the new one is loaded and indexed.
+- When the load ends, the sync checks that there were no read errors and that the number of rows is plausible.
+- Only then do lookups switch to the new file, and only after that is the previous one deleted.
+- If anything fails, the new file is discarded and the live data is not touched.
+
+The live data is therefore always one complete version of the registry. The price is disk space. The database takes 1.9 GB, and up to 4.3 GB while a sync replaces it.
+
+The issued API keys live in a **separate SQLite file**, because they must survive a replacement that happens every day.
+
+## Performance
+
+I measured the sync on December 29, 2026, with the API code running directly on macOS. Each figure is a single run, not a median, so small differences may be noise.
+
+This is where the time goes once the file is on disk:
+
+<SyncStagesChart />
+
+Loading takes most of it, and going from 1 to 4 workers brings the total from 66.0 to 64.3 seconds. The load stage alone shows the same pattern in both runs:
+
+<LoadTimeChart />
+
+With 4 workers instead of 1, the load was 3.5 seconds faster in the first run and 1.7 seconds faster in the second. **Four times the workers save a few seconds**, because the limit is the single writer. If you need the cores for something else, `SYNC_WORKERS=1` costs you little.
+
+Other figures, with their context:
+
+- **Download**: the 397 MB took 28.5 seconds. The charts leave it out because it depends mainly on SUNAT and the network, not on this code.
+- **Memory**: the API used up to 120 MiB during a sync. This comes from two full syncs in Docker, sampled every few seconds, and not from the runs in the charts.
+- **Disk**: the 1.9 GB and 4.3 GB above do not include the Docker images or the temporary files that SQLite uses to build the index. The repository recommends 10 GB free.
+
+The published benchmarks cover the sync only. They do not measure the latency of the lookups.
+
+## Deploy it
+
+You need Docker with Docker Compose, on `amd64` or `arm64`. Download the Compose file and the example configuration, and generate the owner key:
+
+export const code1 = `mkdir peru-ruc-lookup && cd peru-ruc-lookup
+curl -fsSLO https://raw.githubusercontent.com/SebastianUrdaneguiBisalaya/peru-ruc-lookup/main/docker-compose.yml
+curl -fsSL -o .env https://raw.githubusercontent.com/SebastianUrdaneguiBisalaya/peru-ruc-lookup/main/.env.example
+
+openssl rand -hex 32`
+
+<CodeBlock language='bash' code={code1} />
+
+Set the result as `API_ADMIN_KEY` in `.env`, and start the service:
+
+export const code2 = `docker compose pull
+docker compose up -d --wait
+docker compose logs -f`
+
+<CodeBlock language='bash' code={code2} />
+
+The first sync starts immediately and takes a few minutes. Until the logs show `sync finished`, lookups return a 503.
+
+The owner key is only for managing keys. Create one with `read` scope for your application:
+
+export const code3 = `export API_ADMIN_KEY="<the value from .env>"
+curl -X POST http://localhost:8080/v1/keys \\
+  -H "Authorization: Bearer $API_ADMIN_KEY" \\
+  -H "Content-Type: application/json" \\
+  -d '{"name":"billing","scope":"read"}'`
+
+<CodeBlock language='bash' code={code3} />
+
+Save the `secret` of the response, because it cannot be retrieved again. The service stores only its SHA-256 digest. Now look up a RUC. This one belongs to SUNAT:
+
+export const code4 = `export API_KEY="<the secret>"
+curl -H "Authorization: Bearer $API_KEY" http://localhost:8080/v1/ruc/20131312955`
+
+<CodeBlock language='bash' code={code4} />
+
+The response has the 15 fields of the registry. This example shows an invented taxpayer:
+
+export const code5 = `{
+  "ruc": "00123456789",
+  "name": "CAFÉ PEÑA & LUNA",
+  "status": "ACTIVO",
+  "condition": "HABIDO",
+  "ubigeo": "010101",
+  "street_type": "AV.",
+  "street_name": "LAS NUBES",
+  "zone_code": null,
+  "zone_type": null,
+  "number": "S/N",
+  "interior": null,
+  "lot": null,
+  "apartment": null,
+  "block": null,
+  "kilometer": null
+}`
+
+<CodeBlock language='json' code={code5} />
+
+Expect many `null` values: most taxpayers in the file have no address.
+
+By default the service only accepts connections from the same machine. To publish it, put it behind a reverse proxy with HTTPS.
+
+## SDKs and MCP
+
+There are SDKs for TypeScript, Python and Go with the same operations. I wrote them by hand, because the API has very few endpoints. They check that the RUC has 11 digits before sending it, use typed errors, and retry only the requests that are safe to repeat.
+
+For Node.js 22 or later, Bun and Deno:
+
+<InstallSnippet packages='peru-ruc-lookup' />
+
+For Python 3.10 or later:
+
+<CodeBlock language='bash' code='pip install peru-ruc-lookup' />
+
+For Go 1.25 or later:
+
+<CodeBlock language='bash' code='go get github.com/SebastianUrdaneguiBisalaya/peru-ruc-lookup/sdks/go' />
+
+A lookup in TypeScript:
+
+export const code6 = `import { Client, NotFoundError } from 'peru-ruc-lookup';
+
+const client = new Client(process.env.API_KEY ?? '', {
+  baseUrl: 'http://127.0.0.1:8080',
+});
+
+try {
+  const taxpayer = await client.lookup('20131312955');
+  console.log(taxpayer.name, taxpayer.status);
+} catch (error) {
+  if (!(error instanceof NotFoundError)) throw error;
+  console.log('The RUC is not in the registry.');
+}`
+
+<CodeBlock filename='lookup.ts' language='ts' code={code6} />
+
+Use the client only on a server. In a browser, anyone could copy the API key.
+
+The optional **MCP server** gives AI assistants one tool, `lookup_ruc`. It is a thin layer over the API: it never opens the database, and it forwards the key of each assistant without storing it. Set `COMPOSE_PROFILES=mcp` in `.env`, run `docker compose up -d` again, and connect your assistant. With Claude Code:
+
+export const code7 = `claude mcp add --transport http ruc-lookup http://localhost:3000/mcp \\
+  --header "Authorization: Bearer $API_KEY"`
+
+<CodeBlock language='bash' code={code7} />
+
+It looks up taxpayers by RUC only, and cannot search by name.
+
+## What I left out
+
+I considered **Turso Cloud** as a second storage option, a managed database instead of a file on your server. I postponed it for three reasons:
+
+- **Recovery.** In my tests, its Go driver did not recover reliably from interrupted uploads. That matters in a job that sends millions of rows.
+- **It does not remove the local disk.** Uploading only the daily changes requires a local copy to compare with, and a local copy can already answer the lookups.
+- **Cost.** On December 29, 2026, the Free plan included 10 million written rows per month and the Developer plan 25 million. The first load alone inserts 18.6 million: it does not fit in the first, and would use about 74% of the second. I did not measure the rows that Turso actually bills.
+
+For now, the only storage is a local SQLite file, with no database fees.
+
+## Summary
+
+- Process the published file once a day instead of automating a web page for each lookup.
+- Read the file as Windows-1252, repair only the UTF-8 sequences you are sure about, and handle escaped pipes and dashes.
+- Parse in parallel but write from one place, with bounded channels to keep memory flat.
+- Load into a separate file, and switch only when it is complete and checked.
+- More workers save a few seconds at most. The single writer sets the limit.

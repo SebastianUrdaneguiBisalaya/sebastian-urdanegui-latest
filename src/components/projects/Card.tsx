@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Icon } from '@/components/shared/Icon';
 import { cn } from '@/libs/cn';
 
-export const projectCategories = ['Packages', 'Full-stack', 'Data'] as const;
+export const projectCategories = ['Packages', 'Full-stack', 'Backend', 'Data'] as const;
 
 export type ProjectCategory = (typeof projectCategories)[number];
 
